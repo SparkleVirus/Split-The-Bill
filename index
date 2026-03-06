@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Split The Bill</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body {font-family: Arial; padding: 40px; text-align:center;}
+input, button {padding:10px; margin:10px;}
+</style>
+</head>
+<body>
+
+<h2>Split The Bill</h2>
+
+<p>Enter bill details or take a photo of your receipt</p>
+
+<input id="bill" type="number" placeholder="Total Bill"><br>
+<input id="tip" type="number" placeholder="Tip % (optional)"><br>
+<input id="people" type="number" value="2" placeholder="People"><br>
+<input id="groupName" type="text" placeholder="Group Name (optional)"><br>
+
+<input type="file" id="receipt" accept="image/*"><br>
+<button onclick="readReceipt()">Scan Receipt</button><br>
+
+<button onclick="calculate()">Calculate</button>
+<button onclick="shareSplit()">Share</button>
+
+<h3 id="result"></h3>
+
+<!-- Tesseract.js for OCR -->
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@v4.1.1/dist/tesseract.min.js"></script>
+
+<script>
+// Load last group from localStorage
+window.onload = function() {
+    let last = JSON.parse(localStorage.getItem("lastGroup"));
+    if(last){
+        document.getElementById("groupName").value = last.name;
+        document.getElementById("people").value = last.people;
+    }
+}
+
+// Detect user's locale and currency
+function getUserCurrency() {
+    let userLocale = navigator.language || 'en-US';
+    const currencyMap = {
+        'en-US':'USD', 'en-GB':'GBP', 'en-AU':'AUD', 'fr-FR':'EUR', 'de-DE':'EUR', 'es-ES':'EUR',
+        'ja-JP':'JPY', 'zh-CN':'CNY', 'pt-BR':'BRL', 'ru-RU':'RUB', 'in-IN':'INR'
+    };
+    const emojiMap = {
+        'USD':'🇺🇸', 'GBP':'🇬🇧', 'AUD':'🇦🇺', 'EUR':'🇪🇺', 'JPY':'🇯🇵',
+        'CNY':'🇨🇳', 'BRL':'🇧🇷', 'RUB':'🇷🇺', 'INR':'🇮🇳'
+    };
+    let currency = currencyMap[userLocale] || 'USD';
+    let emoji = emojiMap[currency] || '';
+    return {userLocale, currency, emoji};
+}
+
+// Main calculation
+function calculate() {
+    let bill = parseFloat(document.getElementById("bill").value);
+    let tipInput = document.getElementById("tip").value;
+    let people = parseFloat(document.getElementById("people").value);
+    let tip = tipInput === "" ? 0 : parseFloat(tipInput);
+
+    if(isNaN(bill) || isNaN(people) || people <= 0){
+        alert("Please enter valid numbers for bill and people.");
+        return;
+    }
+
+    let total = bill + (bill * tip / 100);
+    let perPerson = total / people;
+
+    let {userLocale, currency, emoji} = getUserCurrency();
+    let formatted = new Intl.NumberFormat(userLocale, { style: 'currency', currency: currency }).format(perPerson);
+
+    // Save group locally
+    let groupName = document.getElementById("groupName").value;
+    if(groupName){
+        localStorage.setItem("lastGroup", JSON.stringify({name:groupName, people:people}));
+    }
+
+    document.getElementById("result").innerText = `${emoji} Each person pays ${formatted}`;
+}
+
+// Share functionality
+function shareSplit() {
+    let resultText = document.getElementById("result").innerText;
+    if(!resultText){
+        alert("Calculate first!");
+        return;
+    }
+    if(navigator.share){
+        navigator.share({ text: resultText }).catch(err => console.log(err));
+    } else {
+        alert("Share this with friends:\n" + resultText);
+    }
+}
+
+// OCR for receipt scanning
+function readReceipt() {
+    const file = document.getElementById("receipt").files[0];
+    if(!file){ alert("Please select a receipt image."); return; }
+
+    Tesseract.recognize(
+        file,
+        'eng',
+        { logger: m => console.log(m) }
+    ).then(({ data: { text } }) => {
+        console.log("OCR Text:", text);
+        // Try to extract numbers
+        const numbers = text.match(/[\d,.]+/g);
+        if(numbers && numbers.length > 0){
+            // Take the largest number as total (common for receipts)
+            let amounts = numbers.map(n => parseFloat(n.replace(/,/g,'')));
+            let total = Math.max(...amounts);
+            document.getElementById("bill").value = total;
+            alert("Receipt scanned! Total detected: " + total);
+        } else {
+            alert("Could not detect total. Please enter manually.");
+        }
+    });
+}
+</script>
+
+</body>
+</html>
